@@ -11,9 +11,12 @@ const bookingRoutes = require("./routes/bookingRoutes");
 const paymentRoutes = require("./routes/paymentRoutes");
 const stripeWebhook = require("./routes/stripeWebhookRoutes");
 const accessControlRoutes = require("./routes/accessControlRoutes");
+const adminAuthRoutes = require("./routes/adminAuthRoutes");
+const adminRoutes = require("./routes/adminRoutes");
 
-// Middleware de sécurité (API key)
+// Middleware de sécurité (API key terminaux + JWT Supabase back-office)
 const authMiddleware = require("./middleware/auth");
+const { adminAuth } = require("./middleware/adminAuth");
 const { processExpiredCheckouts } = require("./services/bookingService");
 
 const CHECKOUT_POLL_MS = 30000;
@@ -21,7 +24,34 @@ const CHECKOUT_POLL_MS = 30000;
 // Initialisation de l'app
 const app = express();
 
-app.use(cors());
+const configuredCorsOrigins = (process.env.CORS_ORIGINS || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const LOCALHOST_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+const LOVABLE_ORIGIN_RE = /^https:\/\/[a-z0-9-]+\.(lovable\.app|lovableproject\.com)$/i;
+const RENDER_ORIGIN_RE = /^https:\/\/dropbags-[a-z0-9-]+\.onrender\.com$/i;
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      if (configuredCorsOrigins.includes(origin)) return callback(null, true);
+      if (
+        LOCALHOST_ORIGIN_RE.test(origin) ||
+        LOVABLE_ORIGIN_RE.test(origin) ||
+        RENDER_ORIGIN_RE.test(origin)
+      ) {
+        return callback(null, true);
+      }
+      return callback(new Error("Origin not allowed by CORS"));
+    },
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "x-api-key"],
+    credentials: true,
+  }),
+);
 
 /**
  * 🔥 IMPORTANT (Render / Production)
@@ -86,9 +116,11 @@ app.use("/access", accessControlRoutes);
  * ================================
  * 🔐 ROUTES PROTÉGÉES
  * ================================
- * Nécessitent une API_KEY
+ * Nécessitent une API_KEY (terminaux) ou un JWT Supabase Admin (back-office)
  */
 app.use("/api/access", authMiddleware, accessRoutes);
+app.use("/api/admin/auth", adminAuthRoutes);
+app.use("/api/admin", adminAuth, adminRoutes);
 
 /**
  * ================================
