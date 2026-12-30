@@ -59,59 +59,75 @@
 
 ---
 
-## 4. Base Supabase
+## 4. Base Supabase & validation PostgreSQL 16 locale isolée
 
-- **Aucune migration exécutée sur Supabase.**
-- **Aucune requête envoyée à une base distante.**
-- Migrations prêtes à être appliquées sur un **environnement de test isolé** (tâche `1.1`) après votre feu vert.
+- **Aucune migration exécutée sur Supabase distant.**
+- **Aucune requête envoyée à la base de production.**
+- **Validation réelle effectuée en local (`npm run test:sql`)** sur un cluster PostgreSQL 16.16 isolé (répertoire temporaire éphémère + port dédié `55432`, arrêté et supprimé automatiquement en fin de test) :
+  - Exécution séquentielle et sans aucune modification de contournement des 7 migrations : `000_init_core_tables.sql` → `006_lot1_locker_inventory_and_holds.sql` (**0 erreur**).
+  - Vérification des 15 tables, de l'extension `btree_gist`, des contraintes `bookings_no_overlapping_locker_period` et `lockers_status_allowed_check`, du typage `bigint` aligné (`bookings.id`, `access_logs.booking_id`, `lockers.current_booking_id`) et des 3 fonctions RPC.
 
 ---
 
 ## 5. Tests réalisés
 
-Commande exécutée : `npm test` + `node --check` sur tous les fichiers `src/**/*.js` et `test/**/*.js`.
+Commandes exécutées : `npm run test:sql` (PostgreSQL 16 local isolé) + `npm test` (hors ligne).
 
 | Suite | Tests | Résultat |
 |---|---:|---|
 | `test/lot0-security.test.js` (LOT 0) | 10 | ✅ 10/10 réussis (préservés) |
-| `test/lot1-inventory.test.js` (LOT 1 : 1.2 à 1.8) | 9 | ✅ 9/9 réussis |
-| `node --check` (syntaxe `src/` + `test/`) | Tous | ✅ 0 erreur |
+| `test/lot1-inventory.test.js` (LOT 1 unitaire hors ligne) | 9 | ✅ 9/9 réussis |
+| `test/lot1-sql-integration.test.js` (LOT 1 SQL réel PostgreSQL 16) | 5 | ✅ 5/5 réussis |
 
-**Total :** 19 tests exécutés, **19 réussis**, 0 échec (360 ms), 100 % hors ligne.
+**Total :** **24 / 24 tests réussis** (0 échec).
+
+### Détail des tests SQL réels validés (PostgreSQL 16)
+1. **Schéma 000–006 complet :** 15 tables, `btree_gist`, contraintes et 3 RPC présents ; `bookings.id`, `access_logs.booking_id` et `lockers.current_booking_id` en `bigint`.
+2. **Inventaire dynamique (> 28 casiers) :** 35 casiers M créés sur Site A + multi-site Site B ; casiers `maintenance` et `bookable: false` ignorés ; statut invalide rejeté par contrainte `CHECK` (`23514`).
+3. **`FOR UPDATE SKIP LOCKED` et concurrence :** 2 transactions ouvertes en parallèle sur 2 casiers `L` obtiennent respectivement `L01` et `L02` sans blocage ; 5 requêtes simultanées sur le dernier casier `XL` produisent exactement **1 gagnant** et **4 refus**.
+4. **Contrainte `EXCLUDE USING gist` :** chevauchement `[12h, 16h)` contre `[10h, 14h)` rejeté par PostgreSQL avec le code exact **`23P01`** ; créneau contigu `[14h, 18h)` accepté ; insertion réelle dans `access_logs` validée.
+5. **Holds temporaires et libération sécurisée :** `release_expired_booking_holds()` expire le hold dépassé et libère `M01` tout en préservant le hold valide `M02` ; `release_locker_by_id()` ne touche pas un casier en `maintenance` ni un casier ayant une autre réservation active, puis libère `M02` une fois sa réservation annulée.
 
 ---
 
-## 6. Points non terminés
+## 6. Points validés localement vs à vérifier avant mise en production
 
-- **Tâche `1.1` (non cochée) :** vérification réelle du schéma (`000` à `006`), de la contrainte `EXCLUDE USING gist` et des fonctions RPC sur une **instance Supabase de test isolée** (impossible sans accès à une base de test, conformément aux consignes hors ligne).
-- **LOT 2 à LOT 6 :** non commencés.
+### Validé localement (LOT 1 complet : 8/8 tâches cochées)
+- Ordre et exécution complète des migrations `000` à `006` sur PostgreSQL 16.
+- Atomicité transactionnelle (`FOR UPDATE SKIP LOCKED`), prévention des chevauchements (`EXCLUDE USING gist`), expiration des holds et libération sécurisée.
+- Suppression totale des 3 occurrences `TOTAL_LOCKERS = 28` et protection administrative HTTP 409.
+- Reproductibilité automatisée via `npm run test:sql` et `npm test`.
+
+### Spécificités Supabase à vérifier avant mise en production (non validables sur PostgreSQL 16 pur)
+- **Différence de schéma distant :** vérifier la correspondance exacte avec les modifications déjà présentes sur l'instance Supabase distante (notamment le type réel de `access_logs.booking_id` s'il existe déjà en `uuid`, et les éventuelles colonnes ajoutées manuellement pour le back-office).
+- **Couche Supabase PostgREST / RLS :** valider les appels `supabase.rpc(...)` via PostgREST et les politiques RLS pour les rôles `anon` / `authenticated` / `service_role`.
+- **Services Supabase managés :** Supabase Auth (`auth.users`, `app_metadata.role`) et Supabase Storage (bucket `qrcodes`).
 
 ---
 
 ## 7. Problèmes rencontrés / Blocages
 
-- **Aucun blocage technique local.**
-- **Seul point en attente :** la validation de la tâche `1.1` nécessite un environnement Supabase de test isolé (jamais la production) pour exécuter `000` à `006` et tester les RPC/contraintes PostgreSQL en conditions réelles.
+- **Aucun blocage.** Toutes les migrations `000` à `006` se sont exécutées du premier coup sur PostgreSQL 16 sans aucune modification de contournement.
+- **Note technique :** l'instance PostgreSQL 16 locale a été automatiquement arrêtée et son répertoire temporaire supprimé en fin de script.
 
 ---
 
 ## 8. Sécurité et données
 
 - Aucun secret affiché ni modifié.
-- Aucun accès aux services réels, aucun déploiement, aucune migration distante, aucun appel au matériel physique.
+- Aucun accès à Supabase distant, aucun déploiement, aucune migration distante, aucun appel au matériel physique.
 - Aucune décision commerciale en attente n'a été tranchée.
 
 ---
 
 ## 9. Compatibilité
 
-- Tous les 10 tests du LOT 0 passent sans modification.
-- Les signatures publiques existantes (`saveBooking`, `openLockerForStay`, `closeLocker`, `saveSiteLayout`, `updateLockerById`, `mockKeyniusProvider`) restent compatibles avec l'architecture existante.
+- Les 19 tests existants (`npm test`) passent sans modification.
+- Les 5 nouveaux tests d'intégration SQL réels (`npm run test:sql`) sont reproductibles à la demande en une commande.
+- Compatibilité back-office vérifiée sur l'ensemble des 15 tables des lots 1 à 3 (`sites`, `walls`, `lockers`, `locker_types`, `pricing_rules`, `equipment`, `incidents`, `maintenance_tasks`, `activity_events`, `notification_rules`, `site_templates`, `platform_config`, `bookings`, `access_logs`, `stripe_webhook_events`).
 
 ---
 
 ## 10. Prochaine étape recommandée
 
-Valider et commiter/pousser ce travail du **LOT 1** sur `securisation/roadmap-v2-lot-0`, puis au choix :
-- exécuter la vérification de la tâche **1.1** sur une base Supabase de test isolée, ou
-- passer au **LOT 2 (Tarification et réservation)** avec votre accord explicite.
+Valider et commiter/pousser ces fichiers de validation SQL (`scripts/run-sql-tests.js`, `test/lot1-sql-integration.test.js`, `package.json`, `ROADMAP_V2.md`, `RAPPORT_002_LOT_1.md`) sur `securisation/roadmap-v2-lot-0`, puis passer au **LOT 2 (Tarification et réservation)** avec votre accord explicite.

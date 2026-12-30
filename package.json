@@ -15,7 +15,8 @@
     "finalize": "NODE_ENV=development node scripts/dev/finalize.js",
     "flow": "NODE_ENV=development node scripts/dev/flow.js",
     "simulator": "open http://localhost:3000/simulator || true",
-    "test": "NODE_ENV=test node --test test/*.test.js"
+    "test": "NODE_ENV=test node --test test/lot0-security.test.js test/lot1-inventory.test.js",
+    "test:sql": "NODE_ENV=test node scripts/run-sql-tests.js"
   },
   "keywords": [],
   "author": "",

@@ -37,14 +37,14 @@
 
 **Objectif :** Remplacer l'attribution en mémoire (28 casiers) par un inventaire persistant, multisite et transactionnel dans Supabase.
 
-- [ ] **1.1** Vérifier le schéma sur un environnement de test isolé *(en attente d'une instance Supabase de test dédiée — hors périmètre hors ligne)*.
-- [x] **1.2** Réutiliser les migrations 003 à 005 et compléter les migrations manquantes (`bookings`, `access_logs`, `stripe_webhook_events`) *(migrations `000` et `006` rédigées et vérifiées hors ligne ; application en base couverte par 1.1)*.
-- [x] **1.3** Relier les réservations aux sites (`site_id`) et casiers (`locker_id`) *(vérifié par tests hors ligne)*.
-- [x] **1.4** Supprimer les trois limites codées en dur de 28 casiers (`lockerService.js`, `mockKeyniusProvider.js`, `devResetService.js`) *(vérifié par tests hors ligne)*.
-- [x] **1.5** Implémenter l'attribution transactionnelle en base *(RPC `reserve_available_locker` avec `FOR UPDATE SKIP LOCKED` + tests de concurrence simulés ; validation PostgreSQL réel en 1.1)*.
-- [x] **1.6** Empêcher les chevauchements de réservations au niveau de la base de données *(contrainte `EXCLUDE USING gist` + `hasPeriodOverlap` + rollback sur `23P01` ; validation PostgreSQL réel en 1.1)*.
-- [x] **1.7** Gérer les blocages temporaires avec expiration pendant le paiement *(`hold_expires_at`, `createBookingWithLockerHold`, `releaseExpiredBookingHolds`, vérifié hors ligne)*.
-- [x] **1.8** Protéger les casiers réservés contre les modifications ou suppressions administratives incompatibles *(HTTP 409 `LOCKER_HAS_ACTIVE_BOOKING` dans `saveSiteLayout` et `updateLockerById`, vérifié hors ligne)*.
+- [x] **1.1** Vérifier le schéma sur un environnement de test isolé *(validé localement sur PostgreSQL 16 isolé via `npm run test:sql` — migrations 000 à 006 + 5 tests SQL réels réussis ; correspondance avec le schéma Supabase distant, RLS PostgREST/Auth/Storage à vérifier avant mise en production)*.
+- [x] **1.2** Réutiliser les migrations 003 à 005 et compléter les migrations manquantes (`bookings`, `access_logs`, `stripe_webhook_events`) *(migrations `000` à `006` exécutées sans erreur sur PostgreSQL 16 isolé)*.
+- [x] **1.3** Relier les réservations aux sites (`site_id`) et casiers (`locker_id`) *(vérifié par tests unitaires et SQL réels)*.
+- [x] **1.4** Supprimer les trois limites codées en dur de 28 casiers (`lockerService.js`, `mockKeyniusProvider.js`, `devResetService.js`) *(vérifié par tests unitaires et SQL réels avec 35 casiers)*.
+- [x] **1.5** Implémenter l'attribution transactionnelle en base *(RPC `reserve_available_locker` avec `FOR UPDATE SKIP LOCKED` validée sur PostgreSQL 16 réel avec 5 transactions simultanées)*.
+- [x] **1.6** Empêcher les chevauchements de réservations au niveau de la base de données *(contrainte `EXCLUDE USING gist` validée sur PostgreSQL 16 réel : rejet `23P01` sur chevauchement, acceptation sur créneau contigu)*.
+- [x] **1.7** Gérer les blocages temporaires avec expiration pendant le paiement *(`hold_expires_at` + `release_expired_booking_holds` validés sur PostgreSQL 16 réel)*.
+- [x] **1.8** Protéger les casiers réservés contre les modifications ou suppressions administratives incompatibles *(HTTP 409 `LOCKER_HAS_ACTIVE_BOOKING` + `release_locker_by_id` validés)*.
 
 **Critère de validation du LOT 1 :** Deux clients essayant de réserver simultanément le dernier casier disponible ne peuvent jamais obtenir deux réservations incompatibles.
 
