@@ -3,12 +3,23 @@ const lockerService = require("./lockerService");
 const mockAkuvox = require("./accessControl/providers/mockProvider");
 const keyniusService = require("./keyniusService");
 
-const TOTAL_LOCKERS = 28;
 const DEV_EMAIL_PREFIX = "dev-test-";
 
 async function resetDevEnvironment() {
-  for (let i = 1; i <= TOTAL_LOCKERS; i++) {
-    lockerService.releaseLocker(i);
+  const { data: devBookings, error: selectError } = await supabase
+    .from("bookings")
+    .select("id, locker_id, locker_number")
+    .like("email", `${DEV_EMAIL_PREFIX}%`);
+
+  if (selectError) {
+    throw new Error(selectError.message);
+  }
+
+  for (const booking of devBookings || []) {
+    const lockerRef = booking.locker_id || booking.locker_number;
+    if (lockerRef) {
+      await lockerService.releaseLocker(lockerRef, { bookingId: booking.id });
+    }
   }
 
   mockAkuvox.resetDoor();
@@ -26,11 +37,11 @@ async function resetDevEnvironment() {
   return {
     success: true,
     message: "Dev environment reset",
-    deletedBookings: count ?? 0
+    deletedBookings: count ?? 0,
   };
 }
 
 module.exports = {
   resetDevEnvironment,
-  DEV_EMAIL_PREFIX
+  DEV_EMAIL_PREFIX,
 };

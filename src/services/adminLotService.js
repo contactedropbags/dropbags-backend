@@ -315,6 +315,55 @@ async function duplicateSiteById(id, newName, adminUser) {
   return mapSite(clone);
 }
 
+const BLOCKING_BOOKING_STATUSES = [
+  "pending_payment",
+  "pending",
+  "confirmed",
+  "authorized",
+  "active",
+];
+
+function createConflictError(message) {
+  const err = new Error(message);
+  err.code = "LOCKER_HAS_ACTIVE_BOOKING";
+  err.statusCode = 409;
+  return err;
+}
+
+async function getBlockingBookingsByLockerIds(lockerIds) {
+  if (!Array.isArray(lockerIds) || lockerIds.length === 0) {
+    return new Map();
+  }
+
+  const { data, error } = await supabase
+    .from("bookings")
+    .select("id, locker_id, status, hold_expires_at")
+    .in("locker_id", lockerIds)
+    .in("status", BLOCKING_BOOKING_STATUSES);
+
+  if (error) {
+    throw new Error(`Unable to verify locker bookings: ${error.message}`);
+  }
+
+  const now = Date.now();
+  const map = new Map();
+  for (const row of data || []) {
+    if (!row.locker_id) continue;
+    if (
+      (row.status === "pending_payment" || row.status === "pending") &&
+      row.hold_expires_at &&
+      new Date(row.hold_expires_at).getTime() < now
+    ) {
+      continue;
+    }
+    if (!map.has(row.locker_id)) {
+      map.set(row.locker_id, []);
+    }
+    map.get(row.locker_id).push(row);
+  }
+  return map;
+}
+
 async function saveSiteLayout(siteId, cells, adminUser) {
   let { data: walls } = await supabase
     .from("walls")
@@ -345,11 +394,44 @@ async function saveSiteLayout(siteId, cells, adminUser) {
 
   const activeCells = (cells || []).filter((c) => Boolean(c.typeCode));
   const keptIds = new Set(activeCells.filter((c) => c.lockerId).map((c) => c.lockerId));
+  const allExistingIds = (existingLockers || []).map((l) => l.id);
+  const blockingByLockerId = await getBlockingBookingsByLockerIds(allExistingIds);
 
-  // Supprimer uniquement les casiers retirés de la grille qui ne sont pas occupés
-  const toDelete = (existingLockers || [])
-    .filter((l) => !keptIds.has(l.id) && !l.current_booking_id)
-    .map((l) => l.id);
+  // Interdire la suppression de tout casier ayant une réservation active, confirmée ou en blocage valide
+  const removedLockers = (existingLockers || []).filter((l) => !keptIds.has(l.id));
+  const protectedRemoved = removedLockers.filter(
+    (l) => Boolean(l.current_booking_id) || blockingByLockerId.has(l.id)
+  );
+  if (protectedRemoved.length > 0) {
+    throw createConflictError(
+      `Impossible de supprimer un casier réservé ou occupé (${protectedRemoved.map((l) => l.number).join(", ")}).`
+    );
+  }
+
+  // Interdire un changement de taille ou de statut incompatible sur un casier réservé
+  for (const cell of activeCells) {
+    if (!cell.lockerId) continue;
+    const existing = (existingLockers || []).find((l) => l.id === cell.lockerId);
+    if (!existing) continue;
+    const isProtected = Boolean(existing.current_booking_id) || blockingByLockerId.has(existing.id);
+    if (!isProtected) continue;
+
+    const t = typesByCode.get(cell.typeCode);
+    const nextTypeId = t?.id || `type_${cell.typeCode}`;
+    const prevTypeId = existing.commercial?.typeId;
+    if (prevTypeId && nextTypeId !== prevTypeId) {
+      throw createConflictError(
+        `Impossible de modifier la taille du casier ${existing.number} : réservation en cours.`
+      );
+    }
+    if (cell.status && ["maintenance", "offline", "available"].includes(cell.status) && cell.status !== existing.status) {
+      throw createConflictError(
+        `Impossible de changer le statut du casier ${existing.number} vers « ${cell.status} » : réservation en cours.`
+      );
+    }
+  }
+
+  const toDelete = removedLockers.map((l) => l.id);
 
   if (toDelete.length > 0) {
     await supabase.from("lockers").delete().in("id", toDelete);
@@ -438,6 +520,43 @@ async function saveSiteLayout(siteId, cells, adminUser) {
 }
 
 async function updateLockerById(id, patch, adminUser) {
+  const { data: currentLocker, error: fetchErr } = await supabase
+    .from("lockers")
+    .select("*")
+    .eq("id", id)
+    .single();
+  if (fetchErr || !currentLocker) {
+    throw new Error(fetchErr?.message || "Casier introuvable");
+  }
+
+  const blockingByLockerId = await getBlockingBookingsByLockerIds([id]);
+  const hasBlockingBooking =
+    Boolean(currentLocker.current_booking_id) || blockingByLockerId.has(id);
+
+  if (hasBlockingBooking) {
+    const nextTypeId = patch.commercial?.typeId;
+    const prevTypeId = currentLocker.commercial?.typeId;
+    if (nextTypeId && prevTypeId && nextTypeId !== prevTypeId) {
+      throw createConflictError(
+        `Impossible de modifier la taille du casier ${currentLocker.number} : réservation en cours.`
+      );
+    }
+    if (patch.commercial && patch.commercial.bookable === false) {
+      throw createConflictError(
+        `Impossible de désactiver le casier ${currentLocker.number} : réservation en cours.`
+      );
+    }
+    if (
+      patch.status &&
+      ["available", "maintenance", "offline"].includes(patch.status) &&
+      patch.status !== currentLocker.status
+    ) {
+      throw createConflictError(
+        `Impossible de passer le casier ${currentLocker.number} en « ${patch.status} » : réservation en cours.`
+      );
+    }
+  }
+
   const dbPatch = {};
   if (patch.number !== undefined) dbPatch.number = patch.number;
   if (patch.status !== undefined) dbPatch.status = patch.status;

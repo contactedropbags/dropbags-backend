@@ -131,7 +131,11 @@ router.put("/sites/:id/layout", requireAdminOnly, async (req, res) => {
     );
     return res.json(result);
   } catch (err) {
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      error: err.code || err.message,
+      message: err.message,
+    });
   }
 });
 
@@ -167,7 +171,11 @@ router.patch("/lockers/:id", requireTechnician, async (req, res) => {
     const updated = await lotService.updateLockerById(req.params.id, req.body || {}, req.adminUser);
     return res.json(updated);
   } catch (err) {
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      error: err.code || err.message,
+      message: err.message,
+    });
   }
 });
 
@@ -180,7 +188,11 @@ router.patch("/lockers/:id/status", requireTechnician, async (req, res) => {
     );
     return res.json(updated);
   } catch (err) {
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      error: err.code || err.message,
+      message: err.message,
+    });
   }
 });
 

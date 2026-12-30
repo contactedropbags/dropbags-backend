@@ -37,14 +37,14 @@
 
 **Objectif :** Remplacer l'attribution en mémoire (28 casiers) par un inventaire persistant, multisite et transactionnel dans Supabase.
 
-- [ ] **1.1** Vérifier le schéma sur un environnement de test isolé.
-- [ ] **1.2** Réutiliser les migrations 003 à 005 et compléter les migrations manquantes (`bookings`, `access_logs`, `stripe_webhook_events`).
-- [ ] **1.3** Relier les réservations aux sites (`site_id`) et casiers (`locker_id`).
-- [ ] **1.4** Supprimer les trois limites codées en dur de 28 casiers (`lockerService.js`, `mockKeyniusProvider.js`, `devResetService.js`).
-- [ ] **1.5** Implémenter l'attribution transactionnelle en base.
-- [ ] **1.6** Empêcher les chevauchements de réservations au niveau de la base de données.
-- [ ] **1.7** Gérer les blocages temporaires avec expiration pendant le paiement.
-- [ ] **1.8** Protéger les casiers réservés contre les modifications ou suppressions administratives incompatibles.
+- [ ] **1.1** Vérifier le schéma sur un environnement de test isolé *(en attente d'une instance Supabase de test dédiée — hors périmètre hors ligne)*.
+- [x] **1.2** Réutiliser les migrations 003 à 005 et compléter les migrations manquantes (`bookings`, `access_logs`, `stripe_webhook_events`) *(migrations `000` et `006` rédigées et vérifiées hors ligne ; application en base couverte par 1.1)*.
+- [x] **1.3** Relier les réservations aux sites (`site_id`) et casiers (`locker_id`) *(vérifié par tests hors ligne)*.
+- [x] **1.4** Supprimer les trois limites codées en dur de 28 casiers (`lockerService.js`, `mockKeyniusProvider.js`, `devResetService.js`) *(vérifié par tests hors ligne)*.
+- [x] **1.5** Implémenter l'attribution transactionnelle en base *(RPC `reserve_available_locker` avec `FOR UPDATE SKIP LOCKED` + tests de concurrence simulés ; validation PostgreSQL réel en 1.1)*.
+- [x] **1.6** Empêcher les chevauchements de réservations au niveau de la base de données *(contrainte `EXCLUDE USING gist` + `hasPeriodOverlap` + rollback sur `23P01` ; validation PostgreSQL réel en 1.1)*.
+- [x] **1.7** Gérer les blocages temporaires avec expiration pendant le paiement *(`hold_expires_at`, `createBookingWithLockerHold`, `releaseExpiredBookingHolds`, vérifié hors ligne)*.
+- [x] **1.8** Protéger les casiers réservés contre les modifications ou suppressions administratives incompatibles *(HTTP 409 `LOCKER_HAS_ACTIVE_BOOKING` dans `saveSiteLayout` et `updateLockerById`, vérifié hors ligne)*.
 
 **Critère de validation du LOT 1 :** Deux clients essayant de réserver simultanément le dernier casier disponible ne peuvent jamais obtenir deux réservations incompatibles.
 

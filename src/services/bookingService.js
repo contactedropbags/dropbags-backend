@@ -59,7 +59,9 @@ async function saveBooking(data) {
 
   const bookingData = {
     ...data,
-    locker_number: null,
+    site_id: data.site_id ?? null,
+    locker_id: data.locker_id ?? null,
+    locker_number: data.locker_number ?? null,
     qrToken,
     status: data.status || "pending"
   };
@@ -76,6 +78,92 @@ async function saveBooking(data) {
   }
 
   return booking;
+}
+
+// CREATE BOOKING WITH TRANSACTIONAL LOCKER HOLD (LOT 1)
+async function createBookingWithLockerHold({
+  siteId,
+  sizeCode = null,
+  startsAt,
+  endsAt,
+  holdTtlMs = 30 * 60 * 1000,
+  email,
+  phone = null,
+  firstName = null,
+  lastName = null
+}) {
+  if (!siteId) {
+    return { error: "SITE_ID_REQUIRED" };
+  }
+  if (!email) {
+    return { error: "EMAIL_REQUIRED" };
+  }
+  if (!startsAt || !endsAt) {
+    return { error: "PERIOD_REQUIRED" };
+  }
+
+  const startDate = new Date(startsAt);
+  const endDate = new Date(endsAt);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || startDate >= endDate) {
+    return { error: "INVALID_PERIOD" };
+  }
+
+  const holdExpiresAt = new Date(Date.now() + Number(holdTtlMs)).toISOString();
+
+  const assigned = await lockerService.assignLocker({
+    siteId,
+    sizeCode,
+    startsAt: startDate.toISOString(),
+    endsAt: endDate.toISOString(),
+    holdExpiresAt
+  });
+
+  if (!assigned) {
+    return { error: "NO_LOCKER_AVAILABLE" };
+  }
+
+  try {
+    const { data: booking, error } = await supabase
+      .from("bookings")
+      .insert([{
+        email,
+        phone,
+        first_name: firstName,
+        last_name: lastName,
+        site_id: assigned.siteId || siteId,
+        locker_id: assigned.id,
+        locker_number: String(assigned.number),
+        size_code: assigned.sizeCode || (sizeCode ? String(sizeCode).toUpperCase() : null),
+        starts_at: startDate.toISOString(),
+        ends_at: endDate.toISOString(),
+        hold_expires_at: holdExpiresAt,
+        status: "pending_payment"
+      }])
+      .select()
+      .single();
+
+    if (error) {
+      await lockerService.releaseLocker(assigned.id).catch(() => {});
+      if (error.code === "23P01" || error.code === "23505") {
+        return { error: "LOCKER_PERIOD_CONFLICT" };
+      }
+      throw new Error(error.message);
+    }
+
+    return {
+      success: true,
+      booking,
+      locker: assigned,
+      holdExpiresAt
+    };
+  } catch (err) {
+    await lockerService.releaseLocker(assigned.id).catch(() => {});
+    throw err;
+  }
+}
+
+async function releaseExpiredBookingHolds() {
+  return lockerService.releaseExpiredHolds();
 }
 
 // FIND BOOKING BY TOKEN
@@ -404,15 +492,25 @@ async function openLockerForStay(bookingId) {
     };
   }
 
-  const locker = lockerService.assignLocker();
+  const assigned = await lockerService.assignLocker({
+    siteId: booking.site_id || null,
+    sizeCode: booking.size_code || null,
+    startsAt: booking.starts_at || null,
+    endsAt: booking.ends_at || null,
+    bookingId: booking.id
+  });
 
-  if (!locker) {
+  if (!assigned) {
     return { error: "No locker available" };
   }
+
+  const locker = assigned.number;
 
   await supabase
     .from("bookings")
     .update({
+      site_id: booking.site_id || assigned.siteId || null,
+      locker_id: assigned.id,
       locker_number: locker,
       status: "active"
     })
@@ -425,7 +523,8 @@ async function openLockerForStay(bookingId) {
       access: "denied",
       error: "LOCKER_OPEN_FAILED",
       warning: "Locker assigned but hardware open failed",
-      locker
+      locker,
+      lockerId: assigned.id
     };
   }
 
@@ -436,6 +535,7 @@ async function openLockerForStay(bookingId) {
     access: "granted",
     lockerOpened: true,
     locker,
+    lockerId: assigned.id,
     ...checkIn
   };
 }
@@ -576,8 +676,9 @@ async function closeLocker(bookingInput, options = {}) {
     );
   }
 
-  if (lockerNumber) {
-    lockerService.releaseLocker(lockerNumber);
+  const lockerRef = booking.locker_id || lockerNumber;
+  if (lockerRef) {
+    await lockerService.releaseLocker(lockerRef, { bookingId });
   }
 
   console.log("[closeLocker] booking closed", {
@@ -747,6 +848,8 @@ async function pickupBooking(bookingId) {
 
 module.exports = {
   saveBooking,
+  createBookingWithLockerHold,
+  releaseExpiredBookingHolds,
   findBookingByToken,
   findBookingByPin,
   findBookingById,

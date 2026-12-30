@@ -1,16 +1,52 @@
-const TOTAL_LOCKERS = 28;
-
 let failureMode = null;
 
-const lockers = new Map(
-  Array.from({ length: TOTAL_LOCKERS }, (_, i) => [
-    i + 1,
-    { number: i + 1, status: "AVAILABLE", lastAction: null, updatedAt: null }
-  ])
-);
+// Registre dynamique des casiers simulés (aucune limite codée en dur)
+const lockers = new Map();
 
 function nowIso() {
   return new Date().toISOString();
+}
+
+function normalizeKey(lockerIdOrNumber) {
+  if (lockerIdOrNumber === null || lockerIdOrNumber === undefined) {
+    return null;
+  }
+  const key = String(lockerIdOrNumber).trim();
+  if (!key || key === "NaN" || key === "undefined" || key === "null") {
+    return null;
+  }
+  return key;
+}
+
+function ensureLocker(lockerIdOrNumber) {
+  const key = normalizeKey(lockerIdOrNumber);
+  if (!key) return null;
+
+  if (!lockers.has(key)) {
+    lockers.set(key, {
+      number: key,
+      status: "AVAILABLE",
+      lastAction: null,
+      updatedAt: null,
+    });
+  }
+  return lockers.get(key);
+}
+
+function registerLockers(lockerList = []) {
+  for (const item of lockerList) {
+    const key = normalizeKey(typeof item === "object" ? item.number ?? item.id : item);
+    if (!key) continue;
+    if (!lockers.has(key)) {
+      lockers.set(key, {
+        number: key,
+        status: (typeof item === "object" && item.status ? String(item.status).toUpperCase() : "AVAILABLE"),
+        lastAction: "REGISTER",
+        updatedAt: nowIso(),
+      });
+    }
+  }
+  return getAllLockerStatuses();
 }
 
 function setFailureMode(mode) {
@@ -22,15 +58,15 @@ function getFailureMode() {
 }
 
 function getLockerStatus(lockerNumber) {
-  const locker = lockers.get(Number(lockerNumber));
-  if (!locker) {
+  const key = normalizeKey(lockerNumber);
+  if (!key || !lockers.has(key)) {
     return { number: lockerNumber, status: "UNKNOWN" };
   }
-  return { ...locker };
+  return { ...lockers.get(key) };
 }
 
 function getAllLockerStatuses() {
-  return Array.from(lockers.values());
+  return Array.from(lockers.values()).map((l) => ({ ...l }));
 }
 
 function delay(ms) {
@@ -38,8 +74,7 @@ function delay(ms) {
 }
 
 async function openLocker(lockerNumber) {
-  const num = Number(lockerNumber);
-  const locker = lockers.get(num);
+  const locker = ensureLocker(lockerNumber);
 
   if (!locker) {
     return { success: false, status: "UNKNOWN", error: "LOCKER_NOT_FOUND" };
@@ -64,35 +99,33 @@ async function openLocker(lockerNumber) {
   locker.lastAction = "OPEN";
   locker.updatedAt = nowIso();
 
-  console.log("[Keynius][MOCK] Locker opened", { lockerNumber: num });
+  console.log("[Keynius][MOCK] Locker opened", { lockerNumber: locker.number });
 
   return {
     success: true,
     status: "SUCCESS",
-    data: { lockerNumber: num, mock: true }
+    data: { lockerNumber: locker.number, mock: true },
   };
 }
 
 async function closeLocker(lockerNumber) {
-  const num = Number(lockerNumber);
-  const locker = lockers.get(num);
+  const locker = ensureLocker(lockerNumber);
 
   if (!locker) {
     return { success: false, status: "UNKNOWN", error: "LOCKER_NOT_FOUND" };
   }
 
-  locker.status = locker.status === "OCCUPIED" ? "CLOSED" : "CLOSED";
+  locker.status = "CLOSED";
   locker.lastAction = "CLOSE";
   locker.updatedAt = nowIso();
 
-  console.log("[Keynius][MOCK] Locker closed", { lockerNumber: num });
+  console.log("[Keynius][MOCK] Locker closed", { lockerNumber: locker.number });
 
-  return { success: true, status: "SUCCESS", data: { lockerNumber: num, mock: true } };
+  return { success: true, status: "SUCCESS", data: { lockerNumber: locker.number, mock: true } };
 }
 
 function simulateDeposit(lockerNumber) {
-  const num = Number(lockerNumber);
-  const locker = lockers.get(num);
+  const locker = ensureLocker(lockerNumber);
 
   if (!locker) {
     return { success: false, status: "UNKNOWN" };
@@ -102,14 +135,13 @@ function simulateDeposit(lockerNumber) {
   locker.lastAction = "DEPOSIT";
   locker.updatedAt = nowIso();
 
-  console.log("[Keynius][MOCK] Bag deposited", { lockerNumber: num });
+  console.log("[Keynius][MOCK] Bag deposited", { lockerNumber: locker.number });
 
-  return { success: true, status: "SUCCESS", locker: getLockerStatus(num) };
+  return { success: true, status: "SUCCESS", locker: { ...locker } };
 }
 
 function releaseLocker(lockerNumber) {
-  const num = Number(lockerNumber);
-  const locker = lockers.get(num);
+  const locker = ensureLocker(lockerNumber);
 
   if (!locker) {
     return { success: false, status: "UNKNOWN" };
@@ -119,16 +151,12 @@ function releaseLocker(lockerNumber) {
   locker.lastAction = "RELEASE";
   locker.updatedAt = nowIso();
 
-  return { success: true, status: "SUCCESS", locker: getLockerStatus(num) };
+  return { success: true, status: "SUCCESS", locker: { ...locker } };
 }
 
 function resetAll() {
   failureMode = null;
-  for (const locker of lockers.values()) {
-    locker.status = "AVAILABLE";
-    locker.lastAction = "RESET";
-    locker.updatedAt = nowIso();
-  }
+  lockers.clear();
 }
 
 module.exports = {
@@ -136,9 +164,10 @@ module.exports = {
   closeLocker,
   simulateDeposit,
   releaseLocker,
+  registerLockers,
   getLockerStatus,
   getAllLockerStatuses,
   setFailureMode,
   getFailureMode,
-  resetAll
+  resetAll,
 };
