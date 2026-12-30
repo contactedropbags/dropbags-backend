@@ -321,6 +321,7 @@ const BLOCKING_BOOKING_STATUSES = [
   "confirmed",
   "authorized",
   "active",
+  "unclaimed",
 ];
 
 function createConflictError(message) {

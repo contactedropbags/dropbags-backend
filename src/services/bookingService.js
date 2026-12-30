@@ -80,7 +80,7 @@ async function saveBooking(data) {
   return booking;
 }
 
-// CREATE BOOKING WITH TRANSACTIONAL LOCKER HOLD (LOT 1)
+// CREATE BOOKING WITH TRANSACTIONAL LOCKER HOLD (LOT 1 + LOT 2)
 async function createBookingWithLockerHold({
   siteId,
   sizeCode = null,
@@ -90,7 +90,11 @@ async function createBookingWithLockerHold({
   email,
   phone = null,
   firstName = null,
-  lastName = null
+  lastName = null,
+  formula = null,
+  amountCents = null,
+  currency = "EUR",
+  pricingSnapshot = null
 }) {
   if (!siteId) {
     return { error: "SITE_ID_REQUIRED" };
@@ -122,23 +126,39 @@ async function createBookingWithLockerHold({
     return { error: "NO_LOCKER_AVAILABLE" };
   }
 
+  const insertPayload = {
+    email,
+    phone,
+    first_name: firstName,
+    last_name: lastName,
+    site_id: assigned.siteId || siteId,
+    locker_id: assigned.id,
+    locker_number: String(assigned.number),
+    size_code: assigned.sizeCode || (sizeCode ? String(sizeCode).toUpperCase() : null),
+    starts_at: startDate.toISOString(),
+    ends_at: endDate.toISOString(),
+    expiresAt: endDate.toISOString(),
+    hold_expires_at: holdExpiresAt,
+    status: "pending_payment"
+  };
+
+  if (formula !== null && formula !== undefined) {
+    insertPayload.formula = formula;
+  }
+  if (amountCents !== null && amountCents !== undefined) {
+    insertPayload.amount_cents = Number(amountCents);
+  }
+  if (currency) {
+    insertPayload.currency = String(currency).toUpperCase();
+  }
+  if (pricingSnapshot !== null && pricingSnapshot !== undefined) {
+    insertPayload.pricing_snapshot = pricingSnapshot;
+  }
+
   try {
     const { data: booking, error } = await supabase
       .from("bookings")
-      .insert([{
-        email,
-        phone,
-        first_name: firstName,
-        last_name: lastName,
-        site_id: assigned.siteId || siteId,
-        locker_id: assigned.id,
-        locker_number: String(assigned.number),
-        size_code: assigned.sizeCode || (sizeCode ? String(sizeCode).toUpperCase() : null),
-        starts_at: startDate.toISOString(),
-        ends_at: endDate.toISOString(),
-        hold_expires_at: holdExpiresAt,
-        status: "pending_payment"
-      }])
+      .insert([insertPayload])
       .select()
       .single();
 
@@ -164,6 +184,151 @@ async function createBookingWithLockerHold({
 
 async function releaseExpiredBookingHolds() {
   return lockerService.releaseExpiredHolds();
+}
+
+/**
+ * Passe une réservation au statut métier 'unclaimed' (bagage non récupéré après durée max, ex. 72 h).
+ * - Ne libère JAMAIS le casier automatiquement (passe le casier à 'unclaimed').
+ * - Crée une alerte administrative dans public.incidents et un événement d'activité.
+ */
+async function markBookingUnclaimed(bookingId, { reason = "Durée maximale dépassée (bagage non récupéré)", adminUser = null } = {}) {
+  const booking = await findBookingById(bookingId);
+  if (!booking) {
+    const err = new Error("Booking not found");
+    err.code = "BOOKING_NOT_FOUND";
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (booking.status === "unclaimed") {
+    return { booking, alreadyUnclaimed: true };
+  }
+
+  const now = new Date().toISOString();
+  const { data: updatedBooking, error: updateErr } = await supabase
+    .from("bookings")
+    .update({
+      status: "unclaimed",
+      unclaimed_at: now
+    })
+    .eq("id", bookingId)
+    .select()
+    .single();
+
+  if (updateErr || !updatedBooking) {
+    throw new Error(updateErr?.message || "Unable to mark booking as unclaimed");
+  }
+
+  if (booking.locker_id) {
+    await supabase
+      .from("lockers")
+      .update({
+        status: "unclaimed",
+        current_booking_id: booking.id
+      })
+      .eq("id", booking.locker_id);
+  }
+
+  if (booking.site_id) {
+    await supabase.from("incidents").insert([{
+      site_id: booking.site_id,
+      locker_id: booking.locker_id || null,
+      title: `Bagage non récupéré — Réservation #${booking.id}`,
+      category: "unclaimed_luggage",
+      severity: "high",
+      status: "open",
+      assignee: null
+    }]);
+  }
+
+  await supabase.from("activity_events").insert([{
+    actor: adminUser?.email || "system",
+    actor_role: adminUser?.role || "system",
+    action: "Passage en bagage non récupéré (unclaimed)",
+    site_id: booking.site_id || null,
+    locker_id: booking.locker_id || null,
+    result: "success",
+    details: `Booking #${booking.id} — ${reason}`
+  }]);
+
+  return {
+    booking: updatedBooking,
+    lockerStatus: "unclaimed",
+    alertCreated: Boolean(booking.site_id)
+  };
+}
+
+/**
+ * Confirmation administrative explicite du retrait d'un bagage 'unclaimed'.
+ * Historise l'intervention et remet le casier en 'available' UNIQUEMENT après cette confirmation.
+ */
+async function confirmUnclaimedRetrieval(bookingId, { adminUser, notes = null } = {}) {
+  if (!adminUser || !adminUser.email) {
+    const err = new Error("Confirmation administrateur requise.");
+    err.code = "ADMIN_REQUIRED";
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const booking = await findBookingById(bookingId);
+  if (!booking) {
+    const err = new Error("Booking not found");
+    err.code = "BOOKING_NOT_FOUND";
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (booking.status !== "unclaimed") {
+    const err = new Error(`La réservation #${bookingId} n'est pas en statut unclaimed (statut actuel: ${booking.status}).`);
+    err.code = "BOOKING_NOT_UNCLAIMED";
+    err.statusCode = 409;
+    throw err;
+  }
+
+  const now = new Date().toISOString();
+  const { data: updatedBooking, error: updateErr } = await supabase
+    .from("bookings")
+    .update({
+      status: "completed",
+      retrieved_by_admin_at: now,
+      retrieved_by_admin_email: adminUser.email,
+      retrieval_notes: notes || null
+    })
+    .eq("id", bookingId)
+    .eq("status", "unclaimed")
+    .select()
+    .single();
+
+  if (updateErr || !updatedBooking) {
+    throw new Error(updateErr?.message || "Unable to confirm unclaimed retrieval");
+  }
+
+  if (booking.locker_id) {
+    await supabase
+      .from("lockers")
+      .update({
+        status: "available",
+        current_booking_id: null
+      })
+      .eq("id", booking.locker_id)
+      .eq("status", "unclaimed");
+  }
+
+  await supabase.from("activity_events").insert([{
+    actor: adminUser.email,
+    actor_role: adminUser.role || "admin",
+    action: "Retrait administratif bagage non récupéré confirmé",
+    site_id: booking.site_id || null,
+    locker_id: booking.locker_id || null,
+    result: "success",
+    details: `Booking #${booking.id}${notes ? ` — ${notes}` : ""}`
+  }]);
+
+  return {
+    success: true,
+    booking: updatedBooking,
+    lockerReleased: Boolean(booking.locker_id)
+  };
 }
 
 // FIND BOOKING BY TOKEN
@@ -850,6 +1015,8 @@ module.exports = {
   saveBooking,
   createBookingWithLockerHold,
   releaseExpiredBookingHolds,
+  markBookingUnclaimed,
+  confirmUnclaimedRetrieval,
   findBookingByToken,
   findBookingByPin,
   findBookingById,

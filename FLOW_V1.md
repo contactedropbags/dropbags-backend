@@ -17,25 +17,33 @@
 
 - Tailles possibles : **S, M, L, XL**.
 - Pour chaque taille d'un site, un seul mode de tarification :
-  - **prix fixe** pour la taille, ou
-  - **forfaits 4 h, 6 h et 24 h**.
-- Tous les prix sont **modifiables** par l'administrateur.
+  - **Mode fixe** : prix unique pour une durée configurable par site/taille (aucune tarification horaire de dépassement appliquée).
+  - **Mode forfaitaire** : forfaits **2 h, 4 h, 6 h et 24 h** configurables depuis le back-office.
+- **Dépassements en mode forfaitaire** (paramètres configurables par site/taille, conservés dans le `pricing_snapshot`) :
+  - Tolérance de **10 minutes** après l'expiration du forfait initial.
+  - À partir de la 11e minute : facturation de **2 € par heure supplémentaire entamée**, plafonnée au tarif journalier (24 h) pour chaque période de 24 h comptée depuis le début de la réservation.
+  - Même fonctionnement pour la 2e journée (24 h à 48 h) et la 3e journée (48 h à 72 h).
+  - **Durée maximale de 72 heures** : arrêt de la facturation automatique au-delà de 72 h.
+- **Bagages non récupérés après 72 heures (statut `unclaimed`)** :
+  - Le casier passe en statut `unclaimed` et reste strictement indisponible pour toute nouvelle réservation.
+  - Alerte administrative déclenchée ; intervention manuelle obligatoire ; historisation du retrait des bagages.
+  - Remise en disponibilité du casier **uniquement après confirmation administrative** (jamais de libération automatique).
+- Tous les prix sont **modifiables** par l'administrateur. Une modification tarifaire ne modifie jamais les réservations existantes (`pricing_snapshot`).
 - Le backend est la seule source de vérité du prix. Le front ne calcule rien.
 
 ## 3. Parcours client
 
-1. Le client choisit le **lieu**, la **date et l'heure**, la **taille**.
-2. Il renseigne **e-mail, téléphone, nom, prénom**.
+1. Le client choisit le **lieu**, la **date et l'heure**, la **taille** (et la formule en mode forfaitaire).
+2. Il renseigne **nom, prénom, e-mail** (saisie unique avec validation syntaxique) et **téléphone international** (normalisé en format E.164, aucune restriction au préfixe `+33`). Aucune création de compte obligatoire.
 3. Il est redirigé vers **Stripe Checkout** pour payer.
 
 ## 4. Traitement par le backend
 
-1. **Calcule le prix** à partir de la configuration du site (taille, formule).
+1. **Calcule le prix** à partir de la configuration du site (taille, formule) et fige les conditions dans `pricing_snapshot`.
 2. **Bloque un casier** disponible pendant le paiement.
 3. **Libère le casier** si le paiement échoue, est abandonné ou expire.
 4. **Attend le webhook Stripe vérifié.** Le retour du navigateur n'est jamais une preuve de paiement.
-5. Après le webhook : **génère le QR code et le PIN**, puis **envoie l'e-mail**.
-6. **SMS : plus tard** (hors V1).
+5. Après le webhook : **génère le QR code et le PIN**, affiche la page de confirmation sécurisée et envoie les accès via **Resend** (et optionnellement SMS/WhatsApp selon le choix du client en LOT 4, avec secours et partage sécurisé). Un échec de transmission ne remet jamais en cause une réservation payée.
 
 Le paiement est **complet et définitif dès le Checkout**. L'ancienne empreinte de 15 € avec capture finale est **supprimée**.
 

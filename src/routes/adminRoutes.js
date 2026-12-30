@@ -7,6 +7,8 @@ const {
   subscribeEvents,
 } = require("../services/adminDatasetService");
 const lotService = require("../services/adminLotService");
+const pricingService = require("../services/pricingService");
+const bookingService = require("../services/bookingService");
 
 const router = express.Router();
 
@@ -139,6 +141,35 @@ router.put("/sites/:id/layout", requireAdminOnly, async (req, res) => {
   }
 });
 
+router.get("/sites/:id/pricing", async (req, res) => {
+  try {
+    const pricing = await pricingService.getSitePricing(req.params.id);
+    return res.json({ success: true, pricing });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      error: err.code || err.message,
+      message: err.message,
+    });
+  }
+});
+
+router.put("/sites/:id/pricing/:sizeCode", requireAdminOnly, async (req, res) => {
+  try {
+    const saved = await pricingService.upsertSitePricing(req.params.id, {
+      ...(req.body || {}),
+      sizeCode: req.params.sizeCode,
+    });
+    return res.json({ success: true, pricing: saved });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      error: err.code || err.message,
+      message: err.message,
+    });
+  }
+});
+
 router.get("/locker-types", async (req, res) => {
   try {
     const dataset = await getFullDataset();
@@ -230,6 +261,38 @@ router.patch("/bookings/:id/status", requireOperator, async (req, res) => {
     return res.json(updated);
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post("/bookings/:id/unclaimed", requireOperator, async (req, res) => {
+  try {
+    const result = await bookingService.markBookingUnclaimed(req.params.id, {
+      reason: req.body?.reason,
+      adminUser: req.adminUser,
+    });
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      error: err.code || err.message,
+      message: err.message,
+    });
+  }
+});
+
+router.post("/bookings/:id/confirm-retrieval", requireOperator, async (req, res) => {
+  try {
+    const result = await bookingService.confirmUnclaimedRetrieval(req.params.id, {
+      adminUser: req.adminUser,
+      notes: req.body?.notes,
+    });
+    return res.json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      error: err.code || err.message,
+      message: err.message,
+    });
   }
 });
 

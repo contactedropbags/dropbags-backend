@@ -8,6 +8,7 @@ const BLOCKING_BOOKING_STATUSES = [
   "confirmed",
   "authorized",
   "active",
+  "unclaimed",
 ];
 
 function isValidUuid(value) {
@@ -89,7 +90,7 @@ async function releaseLocker(lockerIdOrNumber, { bookingId = null } = {}) {
     .from("lockers")
     .update({ status: "available", current_booking_id: null })
     .eq("number", String(lockerIdOrNumber))
-    .not("status", "in", "(maintenance,error,offline)")
+    .not("status", "in", "(maintenance,error,offline,unclaimed)")
     .select()
     .maybeSingle();
 

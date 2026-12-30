@@ -89,11 +89,15 @@ async function main() {
 
     const connectionString = `postgres://127.0.0.1:${PG_PORT}/${DB_NAME}`;
     await applyMigrations(connectionString);
-    console.log("[test:sql] All migrations 000-006 applied successfully.");
+    console.log("[test:sql] All migrations applied successfully.");
 
     const testRun = spawnSync(
       process.execPath,
-      ["--test", path.join(ROOT, "test/lot1-sql-integration.test.js")],
+      [
+        "--test",
+        path.join(ROOT, "test/lot1-sql-integration.test.js"),
+        path.join(ROOT, "test/lot2-sql-integration.test.js"),
+      ],
       {
         stdio: "inherit",
         env: {

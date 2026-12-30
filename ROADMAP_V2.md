@@ -9,10 +9,9 @@
 
 ## Décisions commerciales encore en attente (ne pas trancher dans le code)
 
-- Durée associée au prix fixe par taille (ex. 24 h glissantes, fin de journée ou configurable par site).
-- Gestion des dépassements de durée (tolérance, alerte admin, récupération assistée, prolongation).
 - Règles d'annulation et de remboursement.
-- Nombre exact d'emails transactionnels au-delà de l'email principal (QR + PIN).
+- Modalités d'encaissement Stripe des suppléments de dépassement (à traiter lors du LOT 3 / évolution paiement).
+- Nombre exact d'emails transactionnels au-delà de l'email principal d'accès (QR + PIN).
 
 ---
 
@@ -52,19 +51,19 @@
 
 ## LOT 2 — Tarification et réservation
 
-**Objectif :** Aligner la tarification et la création de réservation sur `FLOW_V1.md` (prix fixe par taille ou forfaits 4 h / 6 h / 24 h, configurables par site).
+**Objectif :** Aligner la tarification et la création de réservation sur `FLOW_V1.md` (mode fixe pour durée configurable ou mode forfaitaire 2 h / 4 h / 6 h / 24 h avec dépassements configurables et statut `unclaimed` après 72 h).
 
-- [ ] **2.1** Configuration tarifaire par site et par taille (`S`, `M`, `L`, `XL`).
-- [ ] **2.2** Support du prix fixe par taille et des forfaits 4 h, 6 h et 24 h.
-- [ ] **2.3** Gestion des tailles disponibles par site.
-- [ ] **2.4** Validation stricte des coordonnées client (nom, prénom, email, téléphone).
-- [ ] **2.5** Gestion des dates, heures et fuseaux horaires.
-- [ ] **2.6** Calcul du prix exclusivement côté serveur (`pricingService`).
-- [ ] **2.7** Sauvegarde du tarif appliqué (`pricing_snapshot`) sur chaque réservation.
-- [ ] **2.8** API publique de consultation des sites.
-- [ ] **2.9** API publique des disponibilités.
-- [ ] **2.10** API publique de devis tarifaire.
-- [ ] **2.11** Création d'une réservation provisoire avec blocage temporaire.
+- [x] **2.1** Configuration tarifaire par site et par taille (`S`, `M`, `L`, `XL`) *(table `site_pricing`, routes `GET/PUT /api/admin/sites/:id/pricing`, validé par tests unitaires et SQL réels)*.
+- [x] **2.2** Support du prix fixe par taille (durée configurable, sans supplément horaire) et des forfaits **2 h, 4 h, 6 h et 24 h** avec règles de dépassement configurables (tolérance 10 min, 2 €/h entamée, plafond journalier 24 h par période depuis le début, max 72 h, arrêt facturation > 72 h) *(validé par tests unitaires et SQL réels)*.
+- [x] **2.3** Gestion des tailles disponibles par site et statut métier `unclaimed` après 72 h (casier indisponible, alerte admin, historisation du retrait, libération uniquement après confirmation admin) *(validé par tests unitaires et PostgreSQL 16 réel)*.
+- [x] **2.4** Validation stricte des coordonnées client (nom, prénom, email unique, téléphone international normalisé en E.164 sans restriction `+33`, aucun compte obligatoire) *(validé par tests)*.
+- [x] **2.5** Gestion des dates, heures et fuseaux horaires *(`zonedLocalToUtcDate` / `resolveReservationWindow` via `Intl.DateTimeFormat`, testé CET hiver et CEST été)*.
+- [x] **2.6** Calcul du prix et des dépassements exclusivement côté serveur (`pricingService`) *(sans encaissement Stripe des suppléments dans ce lot, validé par tests)*.
+- [x] **2.7** Sauvegarde complète et immuable des conditions tarifaires (`pricing_snapshot`) sur chaque réservation *(validé par tests unitaires et PostgreSQL 16 réel)*.
+- [x] **2.8** API publique de consultation des sites *(`GET /api/sites`, sites en ligne + tailles et tarifs configurés)*.
+- [x] **2.9** API publique des disponibilités *(`GET /api/sites/:siteId/availability`, filtrage période, maintenance, `unclaimed` et holds expirés)*.
+- [x] **2.10** API publique de devis tarifaire *(`POST /api/quotes`, prix serveur + disponibilité)*.
+- [x] **2.11** Création d'une réservation provisoire avec blocage temporaire *(`POST /api/reservations` → `pending_payment`, hold atomique LOT 1, `amount_cents` et `pricing_snapshot` prêts pour LOT 3 Stripe Checkout)*.
 
 **Critère de validation du LOT 2 :** Une modification tarifaire dans le back-office est prise en compte immédiatement pour les nouvelles réservations, sans modifier les anciennes.
 
@@ -87,20 +86,23 @@
 
 ---
 
-## LOT 4 — QR, PIN et Resend
+## LOT 4 — QR, PIN, Resend et transmission des accès
 
-**Objectif :** Générer les accès sécurisés uniquement après paiement confirmé et fiabiliser l'envoi d'emails via Resend.
+**Objectif :** Générer les accès sécurisés uniquement après paiement confirmé, fiabiliser leur transmission multi-canal et garantir qu'aucun échec d'envoi n'annule une réservation payée.
 
 - [ ] **4.1** Génération des accès QR et PIN uniquement après confirmation du paiement par webhook.
 - [ ] **4.2** PIN généré de manière cryptographique avec unicité sur les réservations actives.
 - [ ] **4.3** Génération locale des QR codes (sans dépendance à un service externe).
-- [ ] **4.4** Email unique Resend contenant le QR code, le PIN et les informations utiles.
-- [ ] **4.5** Journal des notifications en base (`notifications`).
-- [ ] **4.6** File d'attente / réessais automatiques en cas d'échec Resend (ne bloque jamais une réservation payée).
-- [ ] **4.7** Possibilité de renvoi d'email depuis le back-office.
-- [ ] **4.8** Vérification qu'aucun SMS n'est envoyé.
+- [ ] **4.4** Page de confirmation sécurisée affichant le QR code et le PIN.
+- [ ] **4.5** Email automatique via Resend contenant le QR code, le PIN et les informations utiles.
+- [ ] **4.6** Journal des notifications en base (`notifications`) et suivi des statuts de distribution depuis le back-office.
+- [ ] **4.7** Détection des emails non distribués, file d'attente / réessais automatiques (ne bloque jamais une réservation payée).
+- [ ] **4.8** Correction sécurisée de l'adresse email et renvoi des accès depuis le back-office ou le parcours sécurisé.
+- [ ] **4.9** Réception supplémentaire des accès par SMS ou WhatsApp selon le choix du client, avec secours SMS en cas d'échec WhatsApp (avec accord du client).
+- [ ] **4.10** Partage sécurisé des accès avec une personne de confiance.
+- [ ] **4.11** Désactivation des accès automatiques pour les réservations en statut `unclaimed`.
 
-**Critère de validation du LOT 4 :** Une indisponibilité de Resend ne remet jamais en cause un paiement confirmé ni la réservation associée.
+**Critère de validation du LOT 4 :** Une indisponibilité de Resend ou d'un canal secondaire ne remet jamais en cause un paiement confirmé ni la réservation associée.
 
 ---
 

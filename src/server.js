@@ -8,6 +8,7 @@ const cors =require("cors");
 // Import des routes
 const accessRoutes = require("./routes/accessRoutes");
 const bookingRoutes = require("./routes/bookingRoutes");
+const publicSiteRoutes = require("./routes/publicSiteRoutes");
 const paymentRoutes = require("./routes/paymentRoutes");
 const stripeWebhook = require("./routes/stripeWebhookRoutes");
 const accessControlRoutes = require("./routes/accessControlRoutes");
@@ -104,6 +105,7 @@ app.use(express.json());
  * Pas besoin d'authentification
  */
 app.use("/api", bookingRoutes);
+app.use("/api", publicSiteRoutes);
 app.use("/payment", paymentRoutes);
 
 /**
