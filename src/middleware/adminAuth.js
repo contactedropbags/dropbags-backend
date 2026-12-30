@@ -84,8 +84,24 @@ async function adminAuth(req, res, next) {
   }
 }
 
+function requireRole(...allowedRoles) {
+  const allowedSet = new Set(allowedRoles);
+  return (req, res, next) => {
+    const role = req.adminUser?.role;
+    if (!role || !allowedSet.has(role)) {
+      return res.status(403).json({
+        success: false,
+        error: "ADMIN_ROLE_FORBIDDEN",
+        message: "Permissions insuffisantes pour cette action.",
+      });
+    }
+    return next();
+  };
+}
+
 module.exports = {
   adminAuth,
+  requireRole,
   resolveAdminRole,
   ALLOWED_ADMIN_ROLES,
 };

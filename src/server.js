@@ -18,6 +18,8 @@ const adminRoutes = require("./routes/adminRoutes");
 const authMiddleware = require("./middleware/auth");
 const { adminAuth } = require("./middleware/adminAuth");
 const { processExpiredCheckouts } = require("./services/bookingService");
+const accessControlService = require("./services/accessControl/accessControlService");
+const keyniusService = require("./services/keyniusService");
 
 const CHECKOUT_POLL_MS = 30000;
 
@@ -193,8 +195,8 @@ app.listen(PORT, () => {
   console.log("Checkout endpoints: POST /api/access/pickup | /continue | /finalize | GET /checkout-state/:bookingId");
   console.log("CHECKOUT_DECISION_TIMEOUT_MS:", process.env.CHECKOUT_DECISION_TIMEOUT_MS || 180000);
   console.log("STRIPE_WEBHOOK_SECRET loaded:", Boolean(process.env.STRIPE_WEBHOOK_SECRET));
-  const accessProvider = process.env.ACCESS_CONTROL_PROVIDER || "akuvox";
-  const keyniusProvider = process.env.KEYNIUS_PROVIDER || "api";
+  const accessProvider = accessControlService.getProviderName();
+  const keyniusProvider = keyniusService.getProviderName();
   console.log("ACCESS_CONTROL_PROVIDER:", accessProvider);
   console.log("KEYNIUS_PROVIDER:", keyniusProvider);
   if (accessProvider === "mock") {

@@ -1,5 +1,6 @@
 const express = require("express");
 const supabase = require("../config/supabase");
+const { requireRole } = require("../middleware/adminAuth");
 const {
   computeKpis,
   getFullDataset,
@@ -8,6 +9,10 @@ const {
 const lotService = require("../services/adminLotService");
 
 const router = express.Router();
+
+const requireAdminOnly = requireRole("super_admin", "admin");
+const requireOperator = requireRole("super_admin", "admin", "operator");
+const requireTechnician = requireRole("super_admin", "admin", "operator", "technician");
 
 // ---------------- CORE / HEALTH / DATASET / KPIS / SSE ----------------
 
@@ -86,7 +91,7 @@ router.get("/sites", async (req, res) => {
   }
 });
 
-router.post("/sites", async (req, res) => {
+router.post("/sites", requireAdminOnly, async (req, res) => {
   try {
     const created = await lotService.createSiteWithSetup(req.body, req.adminUser);
     return res.status(201).json(created);
@@ -95,7 +100,7 @@ router.post("/sites", async (req, res) => {
   }
 });
 
-router.patch("/sites/:id", async (req, res) => {
+router.patch("/sites/:id", requireAdminOnly, async (req, res) => {
   try {
     const updated = await lotService.updateSiteById(req.params.id, req.body || {}, req.adminUser);
     return res.json(updated);
@@ -104,7 +109,7 @@ router.patch("/sites/:id", async (req, res) => {
   }
 });
 
-router.post("/sites/:id/duplicate", async (req, res) => {
+router.post("/sites/:id/duplicate", requireAdminOnly, async (req, res) => {
   try {
     const clone = await lotService.duplicateSiteById(
       req.params.id,
@@ -117,7 +122,7 @@ router.post("/sites/:id/duplicate", async (req, res) => {
   }
 });
 
-router.put("/sites/:id/layout", async (req, res) => {
+router.put("/sites/:id/layout", requireAdminOnly, async (req, res) => {
   try {
     const result = await lotService.saveSiteLayout(
       req.params.id,
@@ -139,7 +144,7 @@ router.get("/locker-types", async (req, res) => {
   }
 });
 
-router.patch("/locker-types/:id", async (req, res) => {
+router.patch("/locker-types/:id", requireAdminOnly, async (req, res) => {
   try {
     const updated = await lotService.updateLockerType(req.params.id, req.body || {});
     return res.json(updated);
@@ -157,7 +162,7 @@ router.get("/lockers", async (req, res) => {
   }
 });
 
-router.patch("/lockers/:id", async (req, res) => {
+router.patch("/lockers/:id", requireTechnician, async (req, res) => {
   try {
     const updated = await lotService.updateLockerById(req.params.id, req.body || {}, req.adminUser);
     return res.json(updated);
@@ -166,7 +171,7 @@ router.patch("/lockers/:id", async (req, res) => {
   }
 });
 
-router.patch("/lockers/:id/status", async (req, res) => {
+router.patch("/lockers/:id/status", requireTechnician, async (req, res) => {
   try {
     const updated = await lotService.updateLockerById(
       req.params.id,
@@ -179,7 +184,7 @@ router.patch("/lockers/:id/status", async (req, res) => {
   }
 });
 
-router.post("/lockers/:id/command", async (req, res) => {
+router.post("/lockers/:id/command", requireTechnician, async (req, res) => {
   try {
     const result = await lotService.runLockerRemoteCommand(
       req.params.id,
@@ -203,7 +208,7 @@ router.get("/bookings", async (req, res) => {
   }
 });
 
-router.patch("/bookings/:id/status", async (req, res) => {
+router.patch("/bookings/:id/status", requireOperator, async (req, res) => {
   try {
     const updated = await lotService.updateBookingStatusById(
       req.params.id,
@@ -243,7 +248,7 @@ router.get("/pricing", async (req, res) => {
   }
 });
 
-router.post("/pricing", async (req, res) => {
+router.post("/pricing", requireAdminOnly, async (req, res) => {
   try {
     const created = await lotService.createPricingRule(req.body || {}, req.adminUser);
     return res.status(201).json(created);
@@ -252,7 +257,7 @@ router.post("/pricing", async (req, res) => {
   }
 });
 
-router.patch("/pricing/:id", async (req, res) => {
+router.patch("/pricing/:id", requireAdminOnly, async (req, res) => {
   try {
     const updated = await lotService.updatePricingRule(req.params.id, req.body || {}, req.adminUser);
     return res.json(updated);
@@ -272,7 +277,7 @@ router.get("/incidents", async (req, res) => {
   }
 });
 
-router.post("/incidents", async (req, res) => {
+router.post("/incidents", requireTechnician, async (req, res) => {
   try {
     const created = await lotService.createIncident(req.body || {}, req.adminUser);
     return res.status(201).json(created);
@@ -281,7 +286,7 @@ router.post("/incidents", async (req, res) => {
   }
 });
 
-router.patch("/incidents/:id", async (req, res) => {
+router.patch("/incidents/:id", requireTechnician, async (req, res) => {
   try {
     const updated = await lotService.updateIncident(req.params.id, req.body || {}, req.adminUser);
     return res.json(updated);
@@ -299,7 +304,7 @@ router.get("/maintenance", async (req, res) => {
   }
 });
 
-router.post("/maintenance", async (req, res) => {
+router.post("/maintenance", requireTechnician, async (req, res) => {
   try {
     const created = await lotService.createMaintenanceTask(req.body || {}, req.adminUser);
     return res.status(201).json(created);
@@ -308,7 +313,7 @@ router.post("/maintenance", async (req, res) => {
   }
 });
 
-router.patch("/maintenance/:id", async (req, res) => {
+router.patch("/maintenance/:id", requireTechnician, async (req, res) => {
   try {
     const updated = await lotService.updateMaintenanceTask(req.params.id, req.body || {});
     return res.json(updated);
@@ -326,7 +331,7 @@ router.get("/equipment", async (req, res) => {
   }
 });
 
-router.post("/equipment/:id/diagnostic", async (req, res) => {
+router.post("/equipment/:id/diagnostic", requireTechnician, async (req, res) => {
   try {
     const result = await lotService.runEquipmentDiagnostic(req.params.id, req.adminUser);
     return res.json(result);
@@ -344,7 +349,7 @@ router.get("/notifications", async (req, res) => {
   }
 });
 
-router.patch("/notifications/:id", async (req, res) => {
+router.patch("/notifications/:id", requireOperator, async (req, res) => {
   try {
     const updated = await lotService.updateNotificationRule(req.params.id, req.body || {});
     return res.json(updated);
@@ -362,7 +367,7 @@ router.get("/config", async (req, res) => {
   }
 });
 
-router.patch("/config", async (req, res) => {
+router.patch("/config", requireAdminOnly, async (req, res) => {
   try {
     const updated = await lotService.updatePlatformConfig(req.body || {}, req.adminUser);
     return res.json(updated);

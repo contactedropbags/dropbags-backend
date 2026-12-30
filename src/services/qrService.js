@@ -34,14 +34,10 @@ function generateQrToken() {
 async function generateQRCode(token) {
   const url = `https://dropbags.fr/access?token=${token}`;
 
-  // Debug utile (tu peux le garder)
-  console.log("QR URL:", url);
+  console.log("[QR] Generating QR code data URL");
 
   // Génération image base64
   const qr = await QRCode.toDataURL(url);
-
-  // Debug léger (évite spam énorme)
-  console.log("QR GENERATED:", qr.substring(0, 50));
 
   return qr;
 }

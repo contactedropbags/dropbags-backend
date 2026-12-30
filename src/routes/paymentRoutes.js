@@ -3,8 +3,6 @@ const express = require("express");
 const { createPaymentIntent } = require("../services/stripeService");
 const { findBookingById, linkPaymentIntentToBooking } = require("../services/bookingService");
 
-const { createTestPayment } = require("../controllers/paymentController");
-
 const router = express.Router();
 
 /*
@@ -59,7 +57,13 @@ router.post("/intent", async (req, res) => {
 
 });
 
-router.post("/create-test-payment", createTestPayment);
+router.post("/create-test-payment", (req, res) => {
+  return res.status(410).json({
+    success: false,
+    error: "ROUTE_DISABLED",
+    message: "Route désactivée."
+  });
+});
 
 module.exports = router;
 

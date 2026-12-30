@@ -80,8 +80,7 @@ async function saveBooking(data) {
 
 // FIND BOOKING BY TOKEN
 async function findBookingByToken(token) {
-
-  console.log("Token reçu pour recherche:", token);
+  console.log("[Booking] Lookup by QR token");
 
   const { data, error } = await supabase
     .from("bookings")
@@ -94,7 +93,7 @@ async function findBookingByToken(token) {
     return null;
   }
 
-  console.log("Booking trouvé:", data);
+  console.log("[Booking] Lookup result", { found: Boolean(data), bookingId: data?.id || null });
 
   return data;
 }
@@ -168,7 +167,7 @@ async function markBookingPaidAndSendAccess(booking, paymentIntentId) {
 
   const pin = booking.pin || generatePin();
   const qrUrl = booking.qr_url || await uploadQRCodeImage(booking.qrToken);
-  console.log("QR generated", { bookingId: booking.id, qrUrl });
+  console.log("QR generated", { bookingId: booking.id });
 
   const { data: accessPreparedBooking, error: prepareError } = await supabase
     .from("bookings")
@@ -209,27 +208,8 @@ async function markBookingPaidAndSendAccess(booking, paymentIntentId) {
     throw new Error("Email delivery failed");
   }
 
-  let smsResult = { status: "skipped", reason: "no_phone" };
-  if (accessPreparedBooking.phone) {
-    try {
-      await sendSMS({
-        phone: accessPreparedBooking.phone,
-        pin,
-        qrUrl
-      });
-      smsResult = { status: "fulfilled" };
-      console.log("SMS sent", {
-        bookingId: booking.id,
-        phone: accessPreparedBooking.phone
-      });
-    } catch (err) {
-      console.error(
-        "SMS ERROR FULL:",
-        err.response?.data || err.response?.body || err.message || err
-      );
-      smsResult = { status: "rejected", reason: err };
-    }
-  }
+  // SMS désactivés pour la V1 (hors périmètre lancement)
+  const smsResult = { status: "skipped", reason: "sms_disabled_v1" };
 
   const notificationResults = [emailResult[0], smsResult];
 
@@ -375,8 +355,30 @@ async function openLockerForStay(bookingId) {
     return { error: "Booking not found" };
   }
 
-  if (booking.status === "expired") {
-    return { error: "Booking expired" };
+  const OPEN_ALLOWED_STATUSES = new Set(["authorized", "active"]);
+  if (!OPEN_ALLOWED_STATUSES.has(booking.status)) {
+    const reason =
+      booking.status === "pending"
+        ? "BOOKING_NOT_PAID"
+        : booking.status === "expired"
+          ? "BOOKING_EXPIRED"
+          : ["closed", "completed", "paid", "cancelled"].includes(booking.status)
+            ? "BOOKING_CLOSED"
+            : "BOOKING_NOT_AUTHORIZED";
+    return {
+      access: "denied",
+      reason,
+      bookingId: booking.id
+    };
+  }
+
+  const bookingExpiry = booking.expiresAt || booking.expires_at;
+  if (bookingExpiry && new Date(bookingExpiry) < new Date()) {
+    return {
+      access: "denied",
+      reason: "BOOKING_EXPIRED",
+      bookingId: booking.id
+    };
   }
 
   if (booking.locker_number && booking.status === "active") {

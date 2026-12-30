@@ -26,16 +26,21 @@ function formatFrenchPhone(phone) {
 }
 
 /**
- * 📱 Envoi SMS
+ * 📱 Envoi SMS (désactivé pour la V1 sauf SMS_ENABLED=true)
  */
 async function sendSMS({ phone, pin, qrUrl }) {
+  if (process.env.SMS_ENABLED !== "true") {
+    console.log("[SMS] Disabled for V1, skipping send");
+    return { skipped: true, reason: "sms_disabled_v1" };
+  }
+
   if (!phone) {
     throw new Error("Numéro de téléphone manquant");
   }
 
   const formattedPhone = formatFrenchPhone(phone);
 
-  console.log("SMS SEND →", { raw: phone, formatted: formattedPhone, pin, qrUrl });
+  console.log("[SMS] Sending access SMS", { hasRecipient: Boolean(formattedPhone) });
 
   const message = `DROPBAGS 🔐
 Consigne à bagages 24/7

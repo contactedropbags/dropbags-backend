@@ -106,7 +106,7 @@ router.post("/stay", async (req, res) => {
     }
 
     if (result.access === "denied") {
-      return res.status(400).json(result);
+      return res.status(mapLockerDenialStatus(result.reason)).json(result);
     }
 
     res.json(result);

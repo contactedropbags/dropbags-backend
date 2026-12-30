@@ -16,12 +16,10 @@ const API_KEY = process.env.API_KEY;
 module.exports = (req, res, next) => {
   // Récupération de la clé envoyée dans les headers
   const key = req.headers['x-api-key'];
-
-  console.log("API KEY ENV:", API_KEY);
-  console.log("API KEY HEADER:", req.headers['x-api-key']);
+  const expectedKey = process.env.API_KEY || API_KEY;
 
   // Vérification de la clé
-  if (!key || key !== API_KEY) {
+  if (!expectedKey || !key || key !== expectedKey) {
     return res.status(403).json({
       success: false,
       error: 'Unauthorized access'

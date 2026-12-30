@@ -14,16 +14,21 @@
 const { Resend } = require("resend");
 
 /**
- * 🔐 Initialisation Resend
+ * 🔐 Initialisation Resend (paresseuse pour éviter tout crash au chargement si clé absente)
  */
-const resend = new Resend(process.env.RESEND_API_KEY);
+let resendClient = null;
+function getResendClient() {
+  if (!resendClient) {
+    resendClient = new Resend(process.env.RESEND_API_KEY);
+  }
+  return resendClient;
+}
 
 /**
  * 📧 Envoi email avec QR + PIN
  */
 async function sendEmail({ to, pin, qrUrl }) {
-  // 🔍 Debug utile
-  console.log("EMAIL SEND →", to, pin);
+  console.log("[Email] Sending access email", { hasRecipient: Boolean(to) });
 
   if (!to) {
     throw new Error("Email manquant");
@@ -62,7 +67,7 @@ async function sendEmail({ to, pin, qrUrl }) {
   /**
    * 📤 Envoi via Resend
    */
-  return await resend.emails.send({
+  return await getResendClient().emails.send({
     from: "Dropbags <noreply@dropbags.fr>",
     to,
     subject: "Votre accès Dropbags 🔐",

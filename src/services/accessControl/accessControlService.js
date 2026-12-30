@@ -9,7 +9,14 @@ const providers = {
 };
 
 function getProviderName() {
-  return (process.env.ACCESS_CONTROL_PROVIDER || "akuvox").toLowerCase();
+  if (process.env.ACCESS_CONTROL_PROVIDER) {
+    return process.env.ACCESS_CONTROL_PROVIDER.toLowerCase();
+  }
+  const env = (process.env.NODE_ENV || "").toLowerCase();
+  if (env === "development" || env === "test") {
+    return "mock";
+  }
+  return "akuvox";
 }
 
 function getProvider() {

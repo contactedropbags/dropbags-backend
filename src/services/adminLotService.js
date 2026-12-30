@@ -487,9 +487,14 @@ async function runLockerRemoteCommand(id, command, adminUser) {
   if (command === "open" || command === "unlock") {
     const hardwareNumber = locker.technical?.hardwareId || locker.number;
     try {
-      await keyniusService.openLocker(hardwareNumber);
-      dbPatch.status = "open";
-      dbPatch.last_opened_at = at;
+      const openResult = await keyniusService.openLocker(hardwareNumber);
+      if (!openResult || openResult.success === false) {
+        ok = false;
+        message = `Échec ouverture Keynius: ${openResult?.error || openResult?.details || "LOCKER_OPEN_FAILED"}`;
+      } else {
+        dbPatch.status = "open";
+        dbPatch.last_opened_at = at;
+      }
     } catch (err) {
       ok = false;
       message = `Échec ouverture Keynius: ${err.message}`;

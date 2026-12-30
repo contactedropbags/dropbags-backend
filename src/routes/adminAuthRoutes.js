@@ -20,7 +20,8 @@ router.post("/login", async (req, res) => {
       });
     }
 
-    const { data, error } = await supabase.auth.signInWithPassword({
+    const authClient = supabase.createSupabaseAuthClient();
+    const { data, error } = await authClient.auth.signInWithPassword({
       email: String(email).trim(),
       password: String(password),
     });
@@ -78,7 +79,8 @@ router.post("/refresh", async (req, res) => {
       });
     }
 
-    const { data, error } = await supabase.auth.refreshSession({
+    const authClient = supabase.createSupabaseAuthClient();
+    const { data, error } = await authClient.auth.refreshSession({
       refresh_token: String(refreshToken),
     });
 

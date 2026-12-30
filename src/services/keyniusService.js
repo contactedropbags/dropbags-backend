@@ -2,7 +2,14 @@ const apiProvider = require("./keynius/providers/keyniusApiProvider");
 const mockProvider = require("./keynius/providers/mockKeyniusProvider");
 
 function getProviderName() {
-  return (process.env.KEYNIUS_PROVIDER || "api").toLowerCase();
+  if (process.env.KEYNIUS_PROVIDER) {
+    return process.env.KEYNIUS_PROVIDER.toLowerCase();
+  }
+  const env = (process.env.NODE_ENV || "").toLowerCase();
+  if (env === "development" || env === "test") {
+    return "mock";
+  }
+  return "api";
 }
 
 function getProvider() {
